@@ -7,6 +7,10 @@
 dropbox_token.rds
 .claude/
 
+# Large data files (uploaded directly to Posit Connect)
+data/*.parquet
+data/*.fst
+
 .DS_Store
 
 # BigQuery / Google service account credentials (any location)
