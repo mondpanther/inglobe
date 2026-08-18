@@ -7,24 +7,73 @@ library(dplyr)
 library(leaflet)
 library(countrycode)
 library(shinyBS)
-library(arrow)
+library(fst)
 library(jsonlite)
 
 options(jsonlite_legacy_as_json = TRUE)
 
+# Source Dropbox authentication functions
+source("dropbox_auth.R")
+
 ###############################################################
-# 1️⃣ LOAD DATA
+# 1️⃣ DROPBOX PATH DETECTION
 ###############################################################
 
-data_path <- "data/events_browse.parquet"
+source("find_dropbox.R")
 
-if (!file.exists(data_path)) {
-  stop("Data file not found: ", data_path,
-       "\nPlease ensure events_browse.parquet is in the data/ directory.")
+# Try to find local Dropbox Apps/iseapp/inglobe folder
+get_local_inglobe_path <- function() {
+  # First check environment variable
+  env_path <- Sys.getenv("INGLOBE_PATH_LOCAL")
+  if (nzchar(env_path) && dir.exists(env_path)) {
+    return(env_path)
+  }
+  # Try to detect Dropbox path automatically
+  dropbox_root <- get_dropbox_path()
+  if (!is.null(dropbox_root)) {
+    inglobe_path <- file.path(dropbox_root, "Apps", "iseapp", "inglobe")
+    if (dir.exists(inglobe_path)) {
+      return(inglobe_path)
+    }
+  }
+  return(NULL)
 }
 
-df_raw <- read_parquet(data_path)
-message("Loaded data: ", nrow(df_raw), " rows")
+# Get the local path (cached)
+inglobe_local_path <- get_local_inglobe_path()
+if (!is.null(inglobe_local_path)) {
+  message("Using local Dropbox path: ", inglobe_local_path)
+} else {
+  message("Local Dropbox not found, will use online Dropbox")
+}
+
+# Helper function for local file paths
+localpath_fname <- function(fname) {
+  if (!is.null(inglobe_local_path)) {
+    fname <- sub("^/+", "", fname)
+    return(file.path(inglobe_local_path, fname))
+  }
+  return("")
+}
+
+###############################################################
+# 2️⃣ LOAD DATA
+###############################################################
+
+# Load long_final: check bundled file first, then local Dropbox, then online
+bundled_path <- "data/long_final.fst"
+dropbox_local_path <- localpath_fname("data/long_final.fst")
+
+if (file.exists(bundled_path)) {
+  df_raw <- read_fst(bundled_path)
+  message("Loaded long_final.fst from bundled data: ", nrow(df_raw), " rows")
+} else if (file.exists(dropbox_local_path)) {
+  df_raw <- read_fst(dropbox_local_path)
+  message("Loaded long_final.fst from local Dropbox: ", nrow(df_raw), " rows")
+} else {
+  df_raw <- dropbox_read_fst("/inglobe/data/long_final.fst")
+  message("Loaded long_final.fst from online Dropbox: ", nrow(df_raw), " rows")
+}
 
 df <- df_raw %>%
   arrange(sce_country, tech_group, tech_subgroup, source_id, wave) %>%
